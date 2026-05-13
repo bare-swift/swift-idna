@@ -9,7 +9,8 @@ struct IDNAErrorTests {
     func cases() {
         let e: IDNAError = .labelTooLong
         switch e {
-        case .labelTooLong, .invalidPunycode, .invalidCodePoint, .invalidHyphenPosition:
+        case .labelTooLong, .invalidPunycode, .invalidCodePoint, .invalidHyphenPosition,
+             .disallowedCharacter, .mappingNotFound:
             #expect(true)
         }
     }
@@ -286,19 +287,19 @@ struct PunycodeLabelTests {
 struct IDNAHostnameAPITests {
     @Test("empty input round-trips")
     func empty() throws {
-        #expect(IDNA.toASCII("") == "")
+        #expect(try IDNA.toASCII("") == "")
         #expect(try IDNA.toUnicode("") == "")
     }
 
     @Test("pure-ASCII hostname passes through")
     func asciiPassthrough() throws {
-        #expect(IDNA.toASCII("example.com") == "example.com")
+        #expect(try IDNA.toASCII("example.com") == "example.com")
         #expect(try IDNA.toUnicode("example.com") == "example.com")
     }
 
     @Test("Unicode hostname → ACE")
-    func unicodeToACE() {
-        #expect(IDNA.toASCII("bücher.example") == "xn--bcher-kva.example")
+    func unicodeToACE() throws {
+        #expect(try IDNA.toASCII("bücher.example") == "xn--bcher-kva.example")
     }
 
     @Test("ACE hostname → Unicode")
@@ -308,14 +309,14 @@ struct IDNAHostnameAPITests {
 
     @Test("mixed labels: one Unicode, one ASCII")
     func mixedLabels() throws {
-        let ace = IDNA.toASCII("bücher.example.com")
+        let ace = try IDNA.toASCII("bücher.example.com")
         #expect(ace == "xn--bcher-kva.example.com")
         #expect(try IDNA.toUnicode(ace) == "bücher.example.com")
     }
 
     @Test("multi-label all-Unicode")
     func multiLabelUnicode() throws {
-        let ace = IDNA.toASCII("bücher.müller")
+        let ace = try IDNA.toASCII("bücher.müller")
         #expect(ace == "xn--bcher-kva.xn--mller-kva")
         #expect(try IDNA.toUnicode(ace) == "bücher.müller")
     }
