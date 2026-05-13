@@ -4,5 +4,14 @@ Copyright (c) 2026 The bare-swift Project Authors.
 This product is licensed under the Apache License, Version 2.0, with LLVM
 exceptions. See LICENSE for details.
 
-This product includes software derived from the Rust crate `(none)`.
-See (none) for the original sources and license.
+This product is a clean-room Swift implementation of RFC 3492 (Punycode),
+the encoding of Unicode for Internationalized Domain Names in Applications
+(IDNA). It also implements a spec-driven subset of RFC 5891 § 4.2
+(label validity rules that don't require Unicode tables).
+
+v0.1 does NOT implement UTS #46 mapping or NFC normalization — those
+features are deferred to a future release. Callers must pre-normalize
+input.
+
+This product does NOT wrap or depend on any external Unicode library
+(ICU, etc.) — the codec is implemented in pure Swift.
