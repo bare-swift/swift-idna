@@ -207,3 +207,77 @@ struct PunycodeRFCVectorsTests {
         #expect(result == vec.decoded, "\(vec.name): decode mismatch")
     }
 }
+
+@Suite("IDNA.Punycode label API")
+struct PunycodeLabelTests {
+    @Test("encode pure-ASCII label passes through unchanged")
+    func encodeASCIIPassthrough() {
+        #expect(IDNA.Punycode.encode("example") == "example")
+    }
+
+    @Test("encode Unicode label (no xn-- prefix added)")
+    func encodeUnicodeNoPrefix() {
+        let result = IDNA.Punycode.encode("bücher")
+        #expect(result == "bcher-kva")
+    }
+
+    @Test("encodeLabel pure-ASCII passes through")
+    func encodeLabelASCII() {
+        #expect(IDNA.Punycode.encodeLabel("example") == "example")
+    }
+
+    @Test("encodeLabel Unicode adds xn-- prefix")
+    func encodeLabelUnicode() {
+        #expect(IDNA.Punycode.encodeLabel("bücher") == "xn--bcher-kva")
+    }
+
+    @Test("decode pure-Punycode (no prefix expected)")
+    func decodeRaw() throws {
+        #expect(try IDNA.Punycode.decode("bcher-kva") == "bücher")
+    }
+
+    @Test("decodeLabel strips xn-- prefix and decodes")
+    func decodeLabelACE() throws {
+        #expect(try IDNA.Punycode.decodeLabel("xn--bcher-kva") == "bücher")
+    }
+
+    @Test("decodeLabel plain-ASCII passes through")
+    func decodeLabelPassthrough() throws {
+        #expect(try IDNA.Punycode.decodeLabel("example") == "example")
+    }
+
+    @Test("validity: leading hyphen rejected")
+    func leadingHyphen() {
+        #expect(throws: IDNAError.invalidHyphenPosition) {
+            _ = try IDNA.Punycode.decodeLabel("-foo")
+        }
+    }
+
+    @Test("validity: trailing hyphen rejected")
+    func trailingHyphen() {
+        #expect(throws: IDNAError.invalidHyphenPosition) {
+            _ = try IDNA.Punycode.decodeLabel("foo-")
+        }
+    }
+
+    @Test("validity: hyphens at positions 3+4 allowed only for xn--")
+    func position34HyphensOnlyForACE() {
+        // OK: actual xn-- prefix.
+        #expect(throws: Never.self) {
+            _ = try IDNA.Punycode.decodeLabel("xn--bcher-kva")
+        }
+        // Bad: any other label with hyphens at positions 3 AND 4.
+        #expect(throws: IDNAError.invalidHyphenPosition) {
+            _ = try IDNA.Punycode.decodeLabel("ab--foo")
+        }
+    }
+
+    @Test("validity: label > 63 octets rejected on decode of long output")
+    func labelTooLong() {
+        let longAscii = String(repeating: "a", count: 70)
+        let encoded = "xn--" + IDNA.Punycode.encode(longAscii)
+        #expect(throws: IDNAError.labelTooLong) {
+            _ = try IDNA.Punycode.decodeLabel(encoded)
+        }
+    }
+}
