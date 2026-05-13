@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Copyright (c) 2026 The bare-swift Project Authors.
 
-/// Errors thrown by ``IDNA/toUnicode(_:)`` / ``IDNA/Punycode/decode(_:)``
-/// and the related label-level functions.
+/// Errors thrown by ``IDNA/toASCII(_:)`` / ``IDNA/toUnicode(_:)``.
 public enum IDNAError: Error, Equatable, Sendable {
     /// A decoded label exceeded the 63-byte DNS label limit
     /// (RFC 1034 § 3.5 / RFC 5891 § 4.2.4).
@@ -22,4 +21,14 @@ public enum IDNAError: Error, Equatable, Sendable {
     /// leading, trailing, or at BOTH positions 3 and 4 when the label is
     /// not the `xn--*` ACE form.
     case invalidHyphenPosition
+
+    /// A scalar in the input is `disallowed` per UTS #46 § 4 Table 1.
+    /// The associated scalar identifies the offending code point.
+    /// Added in v0.2.
+    case disallowedCharacter(Unicode.Scalar)
+
+    /// A scalar in the input is not covered by the UTS #46 mapping table.
+    /// Defensive — should not occur with the bundled Unicode 16.0 table.
+    /// Added in v0.2.
+    case mappingNotFound(Unicode.Scalar)
 }

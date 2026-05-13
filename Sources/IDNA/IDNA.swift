@@ -3,56 +3,46 @@
 
 /// Sendable, Foundation-free IDN (Internationalized Domain Name) codec.
 ///
-/// **v0.1 scope is RFC 3492 Punycode only.** UTS #46 mapping (case
-/// folding, disallowed-char checks, Deviation handling) and NFC
-/// normalization are deferred to v0.2. v0.1 callers MUST pre-normalize:
-/// lowercase + NFC-normalize input before calling ``toASCII(_:)``.
+/// v0.2 implements UTS #46 + NFC normalization. v0.1's pre-normalization
+/// contract is removed: callers may pass arbitrary Unicode hostnames.
 ///
 /// ```swift
 /// import IDNA
 ///
-/// IDNA.toASCII("bücher.example")              // "xn--bcher-kva.example"
+/// try IDNA.toASCII("Bücher.Example")          // "xn--bcher-kva.example"
 /// try IDNA.toUnicode("xn--bcher-kva.example") // "bücher.example"
-/// IDNA.compareEqual("Bücher.example",
-///                   "xn--bcher-kva.example")  // true (ACE-form case-fold)
+/// IDNA.compareEqual("Bücher.Example",
+///                   "xn--bcher-kva.example") // true
 /// ```
 ///
-/// Per [RFC-0018](https://github.com/bare-swift/bare-swift/blob/main/rfcs/0018-phase-13-anchor-internationalization.md),
-/// this is Tranche 13B of Phase 13's internationalization wave.
+/// **Migration from v0.1:** `toASCII(_:)` is now `throws(IDNAError)`.
+/// See CHANGELOG for details.
 public enum IDNA: Sendable {
-    /// Convert a Unicode hostname to ACE (Punycode) form. Each label is
-    /// encoded independently; labels that are already pure ASCII pass
-    /// through unchanged. Empty input returns empty.
+    /// Convert a Unicode hostname to ACE per UTS #46. Maps each scalar
+    /// through the UTS #46 mapping table (Unicode 16.0), NFC-normalizes,
+    /// then Punycode-encodes any non-ASCII labels.
     ///
-    /// Pre-normalization is the CALLER's responsibility in v0.1.
-    public static func toASCII(_ host: String) -> String {
-        if host.isEmpty { return "" }
-        var out: [String] = []
-        out.reserveCapacity(8)
-        for label in host.split(separator: ".", omittingEmptySubsequences: false) {
-            out.append(Punycode.encodeLabel(String(label)))
-        }
-        return out.joined(separator: ".")
+    /// Hardcodes UTS #46 defaults: nontransitional handling and non-strict
+    /// STD3 ASCII validation. The Bidi rule and ContextJ/O rules are
+    /// deferred to v0.3.
+    public static func toASCII(_ host: String) throws(IDNAError) -> String {
+        try UTS46.toASCII(host)
     }
 
-    /// Convert an ACE hostname back to Unicode. Labels prefixed with
-    /// `xn--` are Punycode-decoded; other labels pass through after
-    /// RFC 5891 § 4.2 validity checks.
+    /// Convert an ACE hostname back to Unicode per UTS #46. Punycode-decodes
+    /// each `xn--*` label, applies the UTS #46 mapping table, NFC-normalizes,
+    /// and validates label lengths.
     public static func toUnicode(_ host: String) throws(IDNAError) -> String {
-        if host.isEmpty { return "" }
-        var out: [String] = []
-        out.reserveCapacity(8)
-        for label in host.split(separator: ".", omittingEmptySubsequences: false) {
-            out.append(try Punycode.decodeLabel(String(label)))
-        }
-        return out.joined(separator: ".")
+        try UTS46.toUnicode(host)
     }
 
-    /// Case-insensitive ACE-form equality. Encode both sides via
-    /// ``toASCII(_:)`` and compare lowercased results. Returns `false` if
-    /// either argument's ACE encoding fails (rather than throwing —
-    /// equality queries shouldn't trap).
+    /// Case-insensitive ACE-form equality. Non-throwing — encoding failures
+    /// surface as `false` rather than throws.
     public static func compareEqual(_ a: String, _ b: String) -> Bool {
-        toASCII(a).lowercased() == toASCII(b).lowercased()
+        do {
+            return try toASCII(a).lowercased() == toASCII(b).lowercased()
+        } catch {
+            return false
+        }
     }
 }
