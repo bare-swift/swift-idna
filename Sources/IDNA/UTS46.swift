@@ -89,7 +89,8 @@ internal enum UTS46 {
 
         func flushLabel(addDot: Bool) throws(IDNAError) {
             let s = String(labelBuf)
-            if s.hasPrefix("xn--") {
+            // RFC 5891: xn-- prefix is case-insensitive.
+            if s.count >= 4 && s.prefix(4).lowercased() == "xn--" {
                 let unicode = try IDNA.Punycode.decode(String(s.dropFirst(4)))
                 for scalar in unicode.unicodeScalars { decoded.append(scalar) }
             } else {
