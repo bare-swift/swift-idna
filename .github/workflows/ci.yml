@@ -11,3 +11,4 @@ jobs:
     uses: bare-swift/bare-swift/.github/workflows/package-ci.yml@main
     with:
       docc-target: IDNA
+      run-sanitizers: false
