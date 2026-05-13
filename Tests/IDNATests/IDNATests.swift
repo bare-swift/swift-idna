@@ -281,3 +281,62 @@ struct PunycodeLabelTests {
         }
     }
 }
+
+@Suite("IDNA hostname-level API")
+struct IDNAHostnameAPITests {
+    @Test("empty input round-trips")
+    func empty() throws {
+        #expect(IDNA.toASCII("") == "")
+        #expect(try IDNA.toUnicode("") == "")
+    }
+
+    @Test("pure-ASCII hostname passes through")
+    func asciiPassthrough() throws {
+        #expect(IDNA.toASCII("example.com") == "example.com")
+        #expect(try IDNA.toUnicode("example.com") == "example.com")
+    }
+
+    @Test("Unicode hostname → ACE")
+    func unicodeToACE() {
+        #expect(IDNA.toASCII("bücher.example") == "xn--bcher-kva.example")
+    }
+
+    @Test("ACE hostname → Unicode")
+    func aceToUnicode() throws {
+        #expect(try IDNA.toUnicode("xn--bcher-kva.example") == "bücher.example")
+    }
+
+    @Test("mixed labels: one Unicode, one ASCII")
+    func mixedLabels() throws {
+        let ace = IDNA.toASCII("bücher.example.com")
+        #expect(ace == "xn--bcher-kva.example.com")
+        #expect(try IDNA.toUnicode(ace) == "bücher.example.com")
+    }
+
+    @Test("multi-label all-Unicode")
+    func multiLabelUnicode() throws {
+        let ace = IDNA.toASCII("bücher.müller")
+        #expect(ace == "xn--bcher-kva.xn--mller-kva")
+        #expect(try IDNA.toUnicode(ace) == "bücher.müller")
+    }
+
+    @Test("compareEqual: Unicode form vs ACE form")
+    func compareEqualUnicodeAndACE() {
+        #expect(IDNA.compareEqual("bücher.example", "xn--bcher-kva.example"))
+    }
+
+    @Test("compareEqual: case-insensitive on ACE comparison")
+    func compareEqualCaseInsensitive() {
+        #expect(IDNA.compareEqual("bücher.example", "XN--BCHER-KVA.example"))
+    }
+
+    @Test("compareEqual: different hostnames")
+    func compareEqualDifferent() {
+        #expect(!IDNA.compareEqual("bücher.example", "müller.example"))
+    }
+
+    @Test("compareEqual: simple ASCII inequality")
+    func compareEqualSimpleASCIINotEqual() {
+        #expect(!IDNA.compareEqual("a", "b"))
+    }
+}
