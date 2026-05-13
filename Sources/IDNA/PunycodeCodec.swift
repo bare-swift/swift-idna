@@ -118,4 +118,84 @@ internal enum PunycodeCodec {
 
         return String(output)
     }
+
+    // MARK: - Decode (RFC 3492 § 6.2)
+    static func decode(_ input: String) throws(IDNAError) -> [UInt32] {
+        if input.isEmpty { return [] }
+
+        let chars = Array(input)
+        var output: [UInt32] = []
+
+        // 1. Locate the last delimiter ('-'). Everything before it is the
+        //    basic part; everything after is the variable-length-integer
+        //    encoded extended part. If no '-' is present, the whole input
+        //    is the extended part (no basic chars).
+        let basicEnd: Int
+        if let lastDash = chars.lastIndex(of: "-") {
+            basicEnd = lastDash
+        } else {
+            basicEnd = 0
+        }
+
+        // 2. Copy the basic part to output (verify all are ASCII).
+        for i in 0..<basicEnd {
+            let scalar = chars[i].unicodeScalars.first!.value
+            if scalar >= 128 {
+                throw .invalidPunycode("basic part contains non-ASCII")
+            }
+            output.append(scalar)
+        }
+
+        // 3. Variable-length integer decode loop.
+        var i: UInt32 = 0
+        var n = initialN
+        var bias = initialBias
+        var idx = basicEnd > 0 ? basicEnd + 1 : 0  // skip the delimiter
+
+        while idx < chars.count {
+            let oldI = i
+            var w: UInt32 = 1
+            var k = base
+            while true {
+                if idx >= chars.count {
+                    throw .invalidPunycode("input truncated mid-integer")
+                }
+                guard let d = digitValue(chars[idx]) else {
+                    throw .invalidPunycode("digit out of range")
+                }
+                idx += 1
+                if w == 0 || d > (UInt32.max - i) / w {
+                    throw .invalidPunycode("input overflow")
+                }
+                i &+= d &* w
+                let t: UInt32
+                if k <= bias { t = tmin }
+                else if k >= bias + tmax { t = tmax }
+                else { t = k - bias }
+                if d < t { break }
+                if w > UInt32.max / (base - t) {
+                    throw .invalidPunycode("input overflow")
+                }
+                w &*= (base - t)
+                k += base
+            }
+
+            let outLen = UInt32(output.count) + 1
+            bias = adapt(delta: i - oldI, numPoints: outLen, firstTime: oldI == 0)
+
+            if i / outLen > UInt32.max - n {
+                throw .invalidPunycode("input overflow")
+            }
+            n &+= i / outLen
+            i %= outLen
+
+            if n > maxCodePoint || (n >= 0xD800 && n <= 0xDFFF) {
+                throw .invalidCodePoint
+            }
+            output.insert(n, at: Int(i))
+            i += 1
+        }
+
+        return output
+    }
 }
