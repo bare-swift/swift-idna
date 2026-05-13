@@ -1,13 +1,13 @@
 # swift-idna
 
-RFC 3492 Punycode codec for Internationalized Domain Names — Sendable, Foundation-free.
+Internationalized Domain Names — UTS #46 + NFC normalization + RFC 3492 Punycode codec. Sendable, Foundation-free.
 
 Part of the [bare-swift](https://github.com/bare-swift) ecosystem.
 
 ## Install
 
 ```swift
-.package(url: "https://github.com/bare-swift/swift-idna.git", from: "0.1.0")
+.package(url: "https://github.com/bare-swift/swift-idna.git", from: "0.2.0")
 ```
 
 ```swift
@@ -19,39 +19,36 @@ Part of the [bare-swift](https://github.com/bare-swift) ecosystem.
 ```swift
 import IDNA
 
-IDNA.toASCII("bücher.example")              // "xn--bcher-kva.example"
+// v0.2: full UTS #46 + NFC. No caller pre-normalization required.
+try IDNA.toASCII("Bücher.Example")          // "xn--bcher-kva.example"
 try IDNA.toUnicode("xn--bcher-kva.example") // "bücher.example"
-IDNA.compareEqual("Bücher.example",
-                  "xn--bcher-kva.example")  // true (ACE-form case-fold)
+IDNA.compareEqual("Bücher.Example",
+                  "xn--bcher-kva.example")  // true (catches errors → false)
 
-// Label-level codec (for fine-grained use, e.g. swift-uri's hostname normalizer):
-IDNA.Punycode.encodeLabel("bücher")         // "xn--bcher-kva"
+// Label-level Punycode codec (unchanged from v0.1):
+IDNA.Punycode.encodeLabel("bücher")             // "xn--bcher-kva"
 try IDNA.Punycode.decodeLabel("xn--bcher-kva")  // "bücher"
 ```
 
 ## Public API
 
-- `IDNA.toASCII(_:) -> String` — Unicode hostname → ACE.
-- `IDNA.toUnicode(_:) throws -> String` — ACE hostname → Unicode.
+- `IDNA.toASCII(_:) throws(IDNAError) -> String` — Unicode hostname → ACE (UTS #46 + NFC).
+- `IDNA.toUnicode(_:) throws(IDNAError) -> String` — ACE hostname → Unicode (UTS #46 + NFC).
 - `IDNA.compareEqual(_:_:) -> Bool` — non-throwing case-insensitive equality.
 - `IDNA.Punycode.encode(_:) / decode(_:) throws` — raw Punycode codec (no prefix).
 - `IDNA.Punycode.encodeLabel(_:) / decodeLabel(_:) throws` — label-level with `xn--` prefix handling.
-- `IDNAError` typed-throws enum (4 cases).
+- `IDNAError` typed-throws enum (6 cases).
 
-## v0.1 scope (Punycode-only)
+## v0.2 scope
 
-v0.1 ships **RFC 3492 Punycode** plus the spec-driven validity checks from
-RFC 5891 § 4.2 (label length ≤ 63, hyphen position rules). It does NOT
-implement UTS #46 mapping (case folding, Disallowed/Mapped/Deviation
-classification) or NFC normalization.
+v0.2 ships full **UTS #46** ToASCII / ToUnicode pipelines (map + NFC + Punycode) per
+Unicode TR #46, bundling the Unicode 16.0 IdnaMappingTable + NFC tables (~120 KiB).
 
-**Caller responsibility in v0.1:** pre-normalize input before calling
-`toASCII` — lowercase ASCII, NFC-normalize Unicode. Mismatched case or
-NFC-different forms will produce different ACE output that won't round-
-trip with a UTS #46-correct decoder.
+**Hardcoded options:** nontransitional handling (WHATWG default), non-strict STD3
+ASCII validation.
 
-**v0.2 will add** UTS #46 mapping + NFC normalization + Bidi rule +
-ContextJ/O rules.
+**Deferred to v0.3:** Bidi rule (RFC 5893), ContextJ/O rules (RFC 5892), STD3-strict
+toggle, transitional-toggle, custom mapping tables.
 
 ## Dependencies
 

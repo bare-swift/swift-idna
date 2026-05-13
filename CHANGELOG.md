@@ -5,6 +5,46 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-05-13
+
+### Added
+- **UTS #46 ToASCII / ToUnicode** pipelines per Unicode TR #46 § 4.
+- **NFC normalization** (Unicode TR #15) bundled — no caller pre-normalization required.
+- **Embedded Unicode 16.0 tables**: 9185 IdnaMappingTable ranges + Canonical Combining Class + Canonical Decomposition + Composition + NFC_Quick_Check_No. ~410 KiB Swift source; compiles to ~120 KiB at runtime.
+- `IDNAError.disallowedCharacter(Unicode.Scalar)` — UTS #46 status = disallowed; associated scalar identifies the offender.
+- `IDNAError.mappingNotFound(Unicode.Scalar)` — defensive case (should not occur with bundled data).
+- `scripts/regenerate-idna-tables.swift` — host-side script to regenerate the tables from Unicode reference data. Manual cadence (Unicode releases yearly).
+- 81 new tests across 6 suites (8 mapping + 15 NFC + 25 ToASCII + 25 ToUnicode + 20 round-trip + 6 error). 119 total tests; all green.
+
+### Changed
+- **BREAKING: `IDNA.toASCII(_:)` is now `throws(IDNAError)`.** Callers must add `try`.
+- `IDNA.toUnicode(_:)` signature unchanged; internal pipeline is now UTS #46-conformant.
+- Behavior change: callers no longer pre-normalize. v0.2 maps + NFC-normalizes internally.
+- The `xn--` ACE prefix is now matched case-insensitively in ToUnicode (per RFC 5891).
+
+### Hardcoded UTS #46 options
+- Nontransitional handling (WHATWG / current default).
+- Non-strict STD3 ASCII validation.
+- Unicode 16.0 (bundled).
+
+### Out of scope for v0.2 (deferred to v0.3)
+- Bidi rule (RFC 5893)
+- ContextJ / ContextO rules (RFC 5892)
+- STD3 ASCII strict toggle
+- Transitional handling toggle
+- Custom mapping tables
+
+### Migration (v0.1 → v0.2)
+- Add `try` to every `IDNA.toASCII(...)` call. Old: `IDNA.toASCII(x)`. New: `try IDNA.toASCII(x)`.
+- Remove caller-side pre-normalization. v0.2 handles UTS #46 mapping + NFC internally.
+- `IDNA.toUnicode(_:)` and `IDNA.compareEqual(_:_:)` signatures unchanged.
+
+### Dependencies
+- No new dependencies.
+
+### Phase 15
+- Tranche 15A of [RFC-0020](https://github.com/bare-swift/bare-swift/blob/main/rfcs/0020-phase-15-anchor-swift-idna-uts46.md). Closes Phase 13's documented UTS #46 deferral.
+
 ## [0.1.0] - 2026-05-13
 
 ### Added
