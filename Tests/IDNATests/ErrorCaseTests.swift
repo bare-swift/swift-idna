@@ -33,7 +33,7 @@ struct ErrorCaseTests {
     @Test("Leading hyphen in label throws invalidHyphenPosition")
     func leadingHyphen() {
         do {
-            _ = try IDNA.toASCII("-foo.com")
+            _ = try IDNA.toASCII("-foo.com", options: IDNA.Options(checkHyphens: true))
             Issue.record("Expected throw")
         } catch IDNAError.invalidHyphenPosition {
             // expected
@@ -45,7 +45,7 @@ struct ErrorCaseTests {
     @Test("Trailing hyphen in label throws invalidHyphenPosition")
     func trailingHyphen() {
         do {
-            _ = try IDNA.toASCII("foo-.com")
+            _ = try IDNA.toASCII("foo-.com", options: IDNA.Options(checkHyphens: true))
             Issue.record("Expected throw")
         } catch IDNAError.invalidHyphenPosition {
             // expected

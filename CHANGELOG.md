@@ -7,7 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+UTS #46 validity, ported from the `idna` 1.1.0 crate ([RFC-0057](https://github.com/bare-swift/bare-swift/blob/main/rfcs/0057-idna-validity.md)). All 6,389 lines of `IdnaTestV2.txt` (Unicode 16.0) now pass, up from 2,717.
+
+### Added
+- The UTS #46 validity criteria: Punycode label validity (V1, V4, V6), leading combining marks (V5), ContextJ for U+200C and U+200D (V7, RFC 5892) and the bidi rule (V8, RFC 5893). Bidi and joiner checks are always on.
+- `IDNA.Options` with `useSTD3ASCIIRules`, `checkHyphens` and `verifyDnsLength`, and the presets `.lenient` (the crate's `domain_to_ascii`, WHATWG URL) and `.strict` (the crate's `domain_to_ascii_strict`).
+- `toASCII(_:options:)` and `toUnicode(_:options:)`.
+- `IDNAError` cases `invalidACELabel`, `leadingCombiningMark`, `invalidJoiner`, `bidiRule`, `emptyLabel` and `domainTooLong`.
+- Bundled Unicode 16.0 bidi class, joining type, `General_Category=Mark` and virama tables (`Generated/UnicodeProperties+Data.swift`), from the same script, which can now read the files from a local directory (`UCD_DIR`).
+- Tests: the crate's `uts46.rs` harness over `IdnaTestV2.txt`, its Punycode vectors (`punycode_tests.json`, `bad_punycode_tests.json`), and hand-written cases for each rule.
+
 ### Changed
+- **BREAKING: the default is now `.lenient`**, as in the crate: hyphens are no longer checked unless asked for (`IDNA.Options(checkHyphens: true)`).
+- **BREAKING: `IDNA.Punycode.encode(_:)` and `encodeLabel(_:)` now throw** `invalidPunycode("overflow")` instead of wrapping silently when a delta overflows 32 bits (RFC 3492 § 6.4).
+- `toUnicode` no longer throws `labelTooLong` for labels over 63 scalars; UTS #46 has no length limit there. Labels are split after mapping, so ideographic full stops (U+3002 and others) separate labels in `toUnicode` too.
+- A non-ASCII label of over 1,000 scalars, or an `xn--` label of over 2,000 bytes, is an error, as in the crate (quadratic-time guard).
+
+### Fixed
+- NFC: Hangul syllables now decompose and compose, starter + starter pairs compose, and the already-NFC fast path is skipped for `NFC_QC=Maybe` code points. Conjoining jamo and some Indic vowel sequences were left decomposed before.
+
+### Changed (toolchain)
 - Minimum toolchain raised to Swift 6.4 (`swift-tools-version: 6.4`), per [RFC-0044](https://github.com/bare-swift/bare-swift/blob/main/rfcs/0044-swift-6.4-toolchain-floor.md). CI now builds and tests on Swift 6.4 on macOS and Linux. No source or API changes.
 
 ## [0.2.0] - 2026-05-13

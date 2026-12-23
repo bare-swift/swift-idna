@@ -2,10 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Copyright (c) 2026 The bare-swift Project Authors.
 //
-// Regenerates Sources/IDNA/Generated/{IdnaMappingTable+Data,NFC+Data}.swift
-// from Unicode 16.0 reference data. Run from the swift-idna repo root:
+// Regenerates Sources/IDNA/Generated/{IdnaMappingTable+Data,NFC+Data,
+// UnicodeProperties+Data}.swift from Unicode 16.0 reference data. Run from
+// the swift-idna repo root:
 //
 //   swift scripts/regenerate-idna-tables.swift
+//
+// Where unicode.org can't be reached, put the files in one directory and set
+// UCD_DIR to it (the same files are in unicode-org/unicodetools on GitHub,
+// under unicodetools/data/{idna,ucd}/16.0.0/):
+//
+//   UCD_DIR=/path/to/files swift scripts/regenerate-idna-tables.swift
 //
 // Foundation is used here only because this is a host-side build-time tool.
 // The bundled Sources/IDNA targets remain Foundation-free.
@@ -21,6 +28,13 @@ let outputDir = "Sources/IDNA/Generated"
 // MARK: - Download
 
 func download(_ url: String) -> String {
+    if let dir = ProcessInfo.processInfo.environment["UCD_DIR"] {
+        let name = url.split(separator: "/").last.map(String.init) ?? url
+        guard let s = try? String(contentsOfFile: dir + "/" + name, encoding: .utf8) else {
+            fatalError("Failed to read \(name) from \(dir)")
+        }
+        return s
+    }
     guard let u = URL(string: url),
           let data = try? Data(contentsOf: u),
           let s = String(data: data, encoding: .utf8) else {
@@ -135,14 +149,16 @@ func parseCompositionExclusions(_ raw: String) -> Set<UInt32> {
 
 // MARK: - DerivedNormalizationProps parser
 
-func parseNFCQuickCheckNo(_ raw: String) -> Set<UInt32> {
+/// Code points whose NFC_QC is No or Maybe: the ones that rule out the
+/// already-NFC fast path.
+func parseNFCQuickCheckNotYes(_ raw: String) -> Set<UInt32> {
     var out: Set<UInt32> = []
     for line in raw.split(separator: "\n", omittingEmptySubsequences: false) {
         let trimmed = line.split(separator: "#", maxSplits: 1).first.map(String.init) ?? ""
         let parts = trimmed.split(separator: ";", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
         if parts.count < 3 { continue }
         if parts[1] != "NFC_QC" { continue }
-        if parts[2] != "N" { continue }
+        if parts[2] != "N" && parts[2] != "M" { continue }
         let range = parts[0]
         if range.contains("..") {
             let split = range.components(separatedBy: "..")
@@ -210,7 +226,7 @@ func emitIDNAMappingFile(_ rows: [IDNARow], _ mappings: [UInt32]) -> String {
     return s
 }
 
-func emitNFCFile(_ ucd: [UCDEntry], _ exclusions: Set<UInt32>, _ nfcQCNo: Set<UInt32>) -> String {
+func emitNFCFile(_ ucd: [UCDEntry], _ exclusions: Set<UInt32>, _ nfcQCNotYes: Set<UInt32>) -> String {
     let cccEntries = ucd.filter { $0.ccc != 0 }.map { ($0.cp, $0.ccc) }.sorted { $0.0 < $1.0 }
     let decompEntries = ucd.compactMap { e -> (UInt32, [UInt32])? in
         guard let d = e.decomp else { return nil }
@@ -291,12 +307,111 @@ func emitNFCFile(_ ucd: [UCDEntry], _ exclusions: Set<UInt32>, _ nfcQCNo: Set<UI
     }
     s += "    ]\n"
 
-    let nfcQCNoSorted = Array(nfcQCNo).sorted()
-    s += "    @usableFromInline internal static let nfcQCNo: [UInt32] = [\n"
-    for chunk in nfcQCNoSorted.chunks(of: 16) {
+    let nfcQCNotYesSorted = Array(nfcQCNotYes).sorted()
+    s += "    @usableFromInline internal static let nfcQCNotYes: [UInt32] = [\n"
+    for chunk in nfcQCNotYesSorted.chunks(of: 16) {
         s += "        " + chunk.map(String.init).joined(separator: ", ") + ",\n"
     }
     s += "    ]\n"
+    s += "}\n"
+    return s
+}
+
+// MARK: - Property files (extracted/Derived*.txt)
+
+/// Parses a `Derived*.txt` file into one value per code point, applying the
+/// `# @missing` defaults first and the data lines over them.
+func parseProperty(_ raw: String, initial: String) -> [String] {
+    var values = [String](repeating: initial, count: 0x110000)
+    func apply(_ field: Substring, _ value: String) {
+        let r = field.trimmingCharacters(in: .whitespaces)
+        let bounds = r.components(separatedBy: "..").map { Int($0, radix: 16)! }
+        for cp in bounds[0]...(bounds.count > 1 ? bounds[1] : bounds[0]) { values[cp] = value }
+    }
+    let lines = raw.split(separator: "\n", omittingEmptySubsequences: true)
+    for line in lines where line.hasPrefix("# @missing:") {
+        let parts = line.dropFirst("# @missing:".count).split(separator: ";")
+        apply(parts[0], parts[1].trimmingCharacters(in: .whitespaces))
+    }
+    for line in lines where !line.hasPrefix("#") {
+        let body = line.split(separator: "#", maxSplits: 1).first ?? ""
+        let parts = body.split(separator: ";")
+        if parts.count < 2 { continue }
+        apply(parts[0], parts[1].trimmingCharacters(in: .whitespaces))
+    }
+    return values
+}
+
+/// Merges runs of equal codes into ranges, leaving out `skip`.
+func ranges(_ codes: [UInt8], skip: UInt8) -> [(UInt32, UInt32, UInt8)] {
+    var out: [(UInt32, UInt32, UInt8)] = []
+    var cp = 0
+    while cp < codes.count {
+        let v = codes[cp]
+        var end = cp
+        while end + 1 < codes.count && codes[end + 1] == v { end += 1 }
+        if v != skip { out.append((UInt32(cp), UInt32(end), v)) }
+        cp = end + 1
+    }
+    return out
+}
+
+func emitTable(_ name: String, _ rs: [(UInt32, UInt32, UInt8)], values: Bool) -> String {
+    var s = ""
+    for (suffix, column) in [("Starts", 0), ("Ends", 1)] {
+        s += "    static let \(name)\(suffix): [UInt32] = [\n"
+        for chunk in rs.chunks(of: 12) {
+            s += "        " + chunk.map { String(column == 0 ? $0.0 : $0.1) }.joined(separator: ", ") + ",\n"
+        }
+        s += "    ]\n"
+    }
+    if values {
+        s += "    static let \(name)Values: [UInt8] = [\n"
+        for chunk in rs.chunks(of: 24) {
+            s += "        " + chunk.map { String($0.2) }.joined(separator: ", ") + ",\n"
+        }
+        s += "    ]\n"
+    }
+    return s
+}
+
+/// Bidi classes the RFC 5893 rules tell apart; everything else is `other`.
+/// Keep in step with `UnicodeProperties.BidiClass`.
+let bidiCodes: [String: UInt8] = [
+    "L": 0, "R": 1, "AL": 2, "AN": 3, "EN": 4, "ES": 5, "CS": 6, "ET": 7, "ON": 8, "BN": 9, "NSM": 10,
+]
+let bidiOther: UInt8 = 11
+/// Joining types the ContextJ rule tells apart; everything else is `other`.
+/// Keep in step with `UnicodeProperties.JoiningType`.
+let joiningCodes: [String: UInt8] = ["U": 0, "D": 1, "L": 2, "R": 3, "T": 4]
+let joiningOther: UInt8 = 5
+
+func emitPropertiesFile(bidi: String, joining: String, category: String, ccc: String) -> String {
+    let bidiValues = parseProperty(bidi, initial: "L").map { bidiCodes[$0] ?? bidiOther }
+    let joiningValues = parseProperty(joining, initial: "U").map { joiningCodes[$0] ?? joiningOther }
+    let markValues = parseProperty(category, initial: "Cn").map { ["Mn", "Mc", "Me"].contains($0) ? UInt8(1) : 0 }
+    let viramaValues = parseProperty(ccc, initial: "0").map { $0 == "9" ? UInt8(1) : 0 }
+
+    var s = """
+    // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+    // Copyright (c) 2026 The bare-swift Project Authors.
+    //
+    // GENERATED FILE — do not edit by hand. Regenerate via:
+    //   swift scripts/regenerate-idna-tables.swift
+    // Source: Unicode 16.0 DerivedBidiClass.txt, DerivedJoiningType.txt,
+    // DerivedGeneralCategory.txt, DerivedCombiningClass.txt
+
+    extension UnicodeProperties {
+
+    """
+    s += "    // Bidi class ranges; code points in no range are L.\n"
+    s += emitTable("bidi", ranges(bidiValues, skip: 0), values: true)
+    s += "    // Joining type ranges; code points in no range are U.\n"
+    s += emitTable("joining", ranges(joiningValues, skip: 0), values: true)
+    s += "    // General_Category=Mark (Mn, Mc, Me) ranges.\n"
+    s += emitTable("mark", ranges(markValues, skip: 0), values: false)
+    s += "    // Canonical_Combining_Class=9 (Virama) ranges.\n"
+    s += emitTable("virama", ranges(viramaValues, skip: 0), values: false)
     s += "}\n"
     return s
 }
@@ -313,12 +428,20 @@ print("Parsing...")
 let (rows, mappings) = parseIDNAMappingTable(idnaRaw)
 let ucd = parseUnicodeData(ucdRaw)
 let exclusions = parseCompositionExclusions(excRaw)
-let nfcQCNo = parseNFCQuickCheckNo(nfcRaw)
+let nfcQCNotYes = parseNFCQuickCheckNotYes(nfcRaw)
 
 print("Emitting IdnaMappingTable+Data.swift (\(rows.count) ranges, \(mappings.count) mapping scalars)...")
 try emitIDNAMappingFile(rows, mappings).write(toFile: "\(outputDir)/IdnaMappingTable+Data.swift", atomically: true, encoding: .utf8)
 
 print("Emitting NFC+Data.swift...")
-try emitNFCFile(ucd, exclusions, nfcQCNo).write(toFile: "\(outputDir)/NFC+Data.swift", atomically: true, encoding: .utf8)
+try emitNFCFile(ucd, exclusions, nfcQCNotYes).write(toFile: "\(outputDir)/NFC+Data.swift", atomically: true, encoding: .utf8)
+
+print("Emitting UnicodeProperties+Data.swift...")
+let bidiRaw = download(baseUCD + "extracted/DerivedBidiClass.txt")
+let joiningRaw = download(baseUCD + "extracted/DerivedJoiningType.txt")
+let categoryRaw = download(baseUCD + "extracted/DerivedGeneralCategory.txt")
+let cccRaw = download(baseUCD + "extracted/DerivedCombiningClass.txt")
+try emitPropertiesFile(bidi: bidiRaw, joining: joiningRaw, category: categoryRaw, ccc: cccRaw)
+    .write(toFile: "\(outputDir)/UnicodeProperties+Data.swift", atomically: true, encoding: .utf8)
 
 print("Done.")

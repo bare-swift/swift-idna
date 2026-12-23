@@ -10,7 +10,8 @@ struct IDNAErrorTests {
         let e: IDNAError = .labelTooLong
         switch e {
         case .labelTooLong, .invalidPunycode, .invalidCodePoint, .invalidHyphenPosition,
-             .disallowedCharacter, .mappingNotFound:
+             .disallowedCharacter, .mappingNotFound, .invalidACELabel, .leadingCombiningMark,
+             .invalidJoiner, .bidiRule, .emptyLabel, .domainTooLong:
             #expect(true)
         }
     }
@@ -30,27 +31,27 @@ struct IDNAErrorTests {
 struct PunycodeCodecEncodeTests {
     @Test("empty input produces empty output")
     func empty() {
-        let result = PunycodeCodec.encode([])
+        let result = try! PunycodeCodec.encode([])
         #expect(result == "")
     }
 
     @Test("all-basic input: 'Bach' → 'Bach-'")
     func allBasic() {
         let input: [UInt32] = [0x42, 0x61, 0x63, 0x68]  // "Bach"
-        let result = PunycodeCodec.encode(input)
+        let result = try! PunycodeCodec.encode(input)
         #expect(result == "Bach-")
     }
 
     @Test("single non-basic: U+00FC → 'tda'")
     func singleNonBasic() {
-        let result = PunycodeCodec.encode([0x00FC])
+        let result = try! PunycodeCodec.encode([0x00FC])
         #expect(result == "tda")
     }
 
     @Test("RFC 3492 § 7.1 (B): Chinese-simplified")
     func chineseSimplified() {
         let input: [UInt32] = [0x4ED6, 0x4EEC, 0x4E3A, 0x4EC0, 0x4E48, 0x4E0D, 0x8BF4, 0x4E2D, 0x6587]
-        let result = PunycodeCodec.encode(input)
+        let result = try! PunycodeCodec.encode(input)
         #expect(result == "ihqwcrb4cv8a8dqg056pqjye")
     }
 
@@ -61,14 +62,14 @@ struct PunycodeCodecEncodeTests {
             0x0074, 0x011B, 0x006E, 0x0065, 0x006D, 0x006C, 0x0075, 0x0076,
             0x00ED, 0x010D, 0x0065, 0x0073, 0x006B, 0x0079,
         ]
-        let result = PunycodeCodec.encode(input)
+        let result = try! PunycodeCodec.encode(input)
         #expect(result == "Proprostnemluvesky-uyb24dma41a")
     }
 
     @Test("mixed ASCII + non-ASCII: 'bücher'")
     func bucher() {
         let input: [UInt32] = [0x0062, 0x00FC, 0x0063, 0x0068, 0x0065, 0x0072]
-        let result = PunycodeCodec.encode(input)
+        let result = try! PunycodeCodec.encode(input)
         #expect(result == "bcher-kva")
     }
 }
@@ -198,7 +199,7 @@ struct PunycodeRFCVectorsTests {
 
     @Test("RFC 3492 § 7.1 encode matches", arguments: PunycodeRFCVectorsTests.vectors)
     func encodeMatches(_ vec: (name: String, decoded: [UInt32], encoded: String)) {
-        let result = PunycodeCodec.encode(vec.decoded)
+        let result = try! PunycodeCodec.encode(vec.decoded)
         #expect(result == vec.encoded, "\(vec.name): expected \(vec.encoded), got \(result)")
     }
 
@@ -213,23 +214,23 @@ struct PunycodeRFCVectorsTests {
 struct PunycodeLabelTests {
     @Test("encode pure-ASCII label passes through unchanged")
     func encodeASCIIPassthrough() {
-        #expect(IDNA.Punycode.encode("example") == "example")
+        #expect(try! IDNA.Punycode.encode("example") == "example")
     }
 
     @Test("encode Unicode label (no xn-- prefix added)")
     func encodeUnicodeNoPrefix() {
-        let result = IDNA.Punycode.encode("bücher")
+        let result = try! IDNA.Punycode.encode("bücher")
         #expect(result == "bcher-kva")
     }
 
     @Test("encodeLabel pure-ASCII passes through")
     func encodeLabelASCII() {
-        #expect(IDNA.Punycode.encodeLabel("example") == "example")
+        #expect(try! IDNA.Punycode.encodeLabel("example") == "example")
     }
 
     @Test("encodeLabel Unicode adds xn-- prefix")
     func encodeLabelUnicode() {
-        #expect(IDNA.Punycode.encodeLabel("bücher") == "xn--bcher-kva")
+        #expect(try! IDNA.Punycode.encodeLabel("bücher") == "xn--bcher-kva")
     }
 
     @Test("decode pure-Punycode (no prefix expected)")
@@ -276,7 +277,7 @@ struct PunycodeLabelTests {
     @Test("validity: label > 63 octets rejected on decode of long output")
     func labelTooLong() {
         let longAscii = String(repeating: "a", count: 70)
-        let encoded = "xn--" + IDNA.Punycode.encode(longAscii)
+        let encoded = try! "xn--" + IDNA.Punycode.encode(longAscii)
         #expect(throws: IDNAError.labelTooLong) {
             _ = try IDNA.Punycode.decodeLabel(encoded)
         }

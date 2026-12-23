@@ -7,7 +7,7 @@ Part of the [bare-swift](https://github.com/bare-swift) ecosystem.
 ## Install
 
 ```swift
-.package(url: "https://github.com/bare-swift/swift-idna.git", from: "0.2.0")
+.package(url: "https://github.com/bare-swift/swift-idna.git", from: "0.3.0")
 ```
 
 ```swift
@@ -19,36 +19,36 @@ Part of the [bare-swift](https://github.com/bare-swift) ecosystem.
 ```swift
 import IDNA
 
-// v0.2: full UTS #46 + NFC. No caller pre-normalization required.
+// Full UTS #46 with validity checks. No caller pre-normalization required.
 try IDNA.toASCII("Bücher.Example")          // "xn--bcher-kva.example"
 try IDNA.toUnicode("xn--bcher-kva.example") // "bücher.example"
 IDNA.compareEqual("Bücher.Example",
                   "xn--bcher-kva.example")  // true (catches errors → false)
 
-// Label-level Punycode codec (unchanged from v0.1):
-IDNA.Punycode.encodeLabel("bücher")             // "xn--bcher-kva"
+// Label-level Punycode codec:
+try IDNA.Punycode.encodeLabel("bücher")         // "xn--bcher-kva"
 try IDNA.Punycode.decodeLabel("xn--bcher-kva")  // "bücher"
 ```
 
 ## Public API
 
-- `IDNA.toASCII(_:) throws(IDNAError) -> String` — Unicode hostname → ACE (UTS #46 + NFC).
-- `IDNA.toUnicode(_:) throws(IDNAError) -> String` — ACE hostname → Unicode (UTS #46 + NFC).
-- `IDNA.compareEqual(_:_:) -> Bool` — non-throwing case-insensitive equality.
-- `IDNA.Punycode.encode(_:) / decode(_:) throws` — raw Punycode codec (no prefix).
-- `IDNA.Punycode.encodeLabel(_:) / decodeLabel(_:) throws` — label-level with `xn--` prefix handling.
-- `IDNAError` typed-throws enum (6 cases).
+- `IDNA.toASCII(_:options:) throws(IDNAError) -> String`: host name to ACE, per UTS #46 `ToASCII`.
+- `IDNA.toUnicode(_:options:) throws(IDNAError) -> String`: host name to Unicode, per UTS #46 `ToUnicode`.
+- `IDNA.Options`: `useSTD3ASCIIRules`, `checkHyphens`, `verifyDnsLength`; presets `.lenient` (the default, WHATWG URL) and `.strict` (valid DNS host names).
+- `IDNA.compareEqual(_:_:) -> Bool`: non-throwing, case-insensitive equality of the ACE forms.
+- `IDNA.Punycode.encode(_:) / decode(_:)`: raw RFC 3492 codec (no prefix), both throwing.
+- `IDNA.Punycode.encodeLabel(_:) / decodeLabel(_:)`: label level, with `xn--` prefix handling.
+- `IDNAError`: one typed-throws enum.
 
-## v0.2 scope
+## Conformance
 
-v0.2 ships full **UTS #46** ToASCII / ToUnicode pipelines (map + NFC + Punycode) per
-Unicode TR #46, bundling the Unicode 16.0 IdnaMappingTable + NFC tables (~120 KiB).
+A port of the `idna` 1.1.0 crate's UTS #46 processing (Unicode 16.0, nontransitional), with the bundled Unicode 16.0 mapping, NFC, bidi class, joining type, mark and virama tables. All 6,389 lines of `IdnaTestV2.txt` pass under the crate's own test configuration (`.strict`). The crate collects every error and marks it with U+FFFD; this package throws the first one.
 
-**Hardcoded options:** nontransitional handling (WHATWG default), non-strict STD3
-ASCII validation.
-
-**Deferred to v0.3:** Bidi rule (RFC 5893), ContextJ/O rules (RFC 5892), STD3-strict
-toggle, transitional-toggle, custom mapping tables.
+```swift
+try IDNA.toASCII("a_b.example")                     // "a_b.example"
+try IDNA.toASCII("a_b.example", options: .strict)   // throws disallowedCharacter("_")
+try IDNA.toASCII("a\u{200D}b.example")              // throws invalidJoiner
+```
 
 ## Dependencies
 
