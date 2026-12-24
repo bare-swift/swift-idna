@@ -55,7 +55,10 @@ internal enum PunycodeCodec {
     }
 
     // MARK: - Encode (RFC 3492 § 6.3)
-    static func encode(_ input: [UInt32]) -> String {
+    /// Throws `invalidPunycode("overflow")` when a delta doesn't fit in 32
+    /// bits (RFC 3492 § 6.4), as the `idna` crate's `encode_str` returns
+    /// `None`.
+    static func encode(_ input: [UInt32]) throws(IDNAError) -> String {
         if input.isEmpty { return "" }
 
         var output: [Character] = []
@@ -87,12 +90,16 @@ internal enum PunycodeCodec {
                 m = cp
             }
             // 3. Increase delta enough to advance to (m, 0).
-            delta = delta &+ (m &- n) &* (h &+ 1)
+            let (step, o1) = (m - n).multipliedReportingOverflow(by: h + 1)
+            let (sum, o2) = delta.addingReportingOverflow(step)
+            if o1 || o2 { throw .invalidPunycode("overflow") }
+            delta = sum
             n = m
             // 4. For each code point, advance position or emit.
             for cp in input {
                 if cp < n {
-                    delta &+= 1
+                    if delta == .max { throw .invalidPunycode("overflow") }
+                    delta += 1
                 } else if cp == n {
                     var q = delta
                     var k = base
@@ -112,6 +119,7 @@ internal enum PunycodeCodec {
                     h += 1
                 }
             }
+            if delta == .max { throw .invalidPunycode("overflow") }
             delta += 1
             n += 1
         }

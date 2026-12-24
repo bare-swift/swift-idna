@@ -128,7 +128,7 @@ struct UTS46ToASCIITests {
     @Test("Leading hyphen rejected")
     func leadingHyphenRejected() {
         do {
-            _ = try IDNA.toASCII("-foo.com")
+            _ = try IDNA.toASCII("-foo.com", options: IDNA.Options(checkHyphens: true))
             Issue.record("Expected throw")
         } catch IDNAError.invalidHyphenPosition {
             // expected
@@ -140,7 +140,7 @@ struct UTS46ToASCIITests {
     @Test("Trailing hyphen rejected")
     func trailingHyphenRejected() {
         do {
-            _ = try IDNA.toASCII("foo-.com")
+            _ = try IDNA.toASCII("foo-.com", options: IDNA.Options(checkHyphens: true))
             Issue.record("Expected throw")
         } catch IDNAError.invalidHyphenPosition {
             // expected

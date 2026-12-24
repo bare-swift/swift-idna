@@ -6,8 +6,9 @@ Internationalized Domain Names — UTS #46 + NFC + RFC 3492 Punycode. Sendable, 
 
 `IDNA` converts hostnames between Unicode form (`Bücher.Example`) and ACE
 Punycode form (`xn--bcher-kva.example`) per [Unicode TR #46](https://www.unicode.org/reports/tr46/).
-v0.2 bundles the Unicode 16.0 IdnaMappingTable + NFC normalization tables
-internally — callers don't need to pre-normalize.
+It bundles the Unicode 16.0 tables it needs, so callers don't
+pre-normalize, and it applies the UTS #46 validity criteria, including the
+bidi rule (RFC 5893) and the joiner rules (RFC 5892).
 
 ```swift
 import IDNA
@@ -18,20 +19,28 @@ IDNA.compareEqual("Bücher.Example",
                   "xn--bcher-kva.example")  // true
 ```
 
-UTS #46 options are hardcoded: nontransitional handling (WHATWG default)
-and non-strict STD3 ASCII validation. The Bidi rule (RFC 5893) and
-ContextJ/O rules (RFC 5892) are deferred to v0.3.
+Processing is nontransitional. ``IDNA/Options`` turns on the rules that
+differ between uses: ``IDNA/Options/lenient`` (the default) matches the
+WHATWG URL Standard, and ``IDNA/Options/strict`` asks for valid DNS host
+names, as the `idna` crate's `domain_to_ascii_strict` does.
 
-Per [RFC-0020](https://github.com/bare-swift/bare-swift/blob/main/rfcs/0020-phase-15-anchor-swift-idna-uts46.md),
-this is Tranche 15A of Phase 15.
+```swift
+try IDNA.toASCII("a_b.example")                    // "a_b.example"
+try IDNA.toASCII("a_b.example", options: .strict)  // throws
+```
+
+The processing is a port of the `idna` 1.1.0 crate
+([RFC-0057](https://github.com/bare-swift/bare-swift/blob/main/rfcs/0057-idna-validity.md))
+and passes all of `IdnaTestV2.txt` for Unicode 16.0.
 
 ## Topics
 
 ### Hostname-level
 
-- ``IDNA/toASCII(_:)``
-- ``IDNA/toUnicode(_:)``
+- ``IDNA/toASCII(_:options:)``
+- ``IDNA/toUnicode(_:options:)``
 - ``IDNA/compareEqual(_:_:)``
+- ``IDNA/Options``
 
 ### Label-level Punycode
 

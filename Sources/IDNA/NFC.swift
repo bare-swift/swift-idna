@@ -50,6 +50,15 @@ internal enum NFC {
 
     @inlinable
     internal static func decomposeRecursive(_ cp: UInt32, into out: inout [UInt32]) {
+        if cp >= hangulSBase && cp < hangulSBase + hangulSCount {
+            // Hangul syllables decompose algorithmically (Unicode § 3.12).
+            let sIndex = cp - hangulSBase
+            out.append(hangulLBase + sIndex / hangulNCount)
+            out.append(hangulVBase + (sIndex % hangulNCount) / hangulTCount)
+            let t = sIndex % hangulTCount
+            if t != 0 { out.append(hangulTBase + t) }
+            return
+        }
         let d = decompose(cp)
         if d.count == 1 && d[0] == cp {
             out.append(cp)
@@ -76,19 +85,19 @@ internal enum NFC {
     internal static func isQuickCheckYes(_ scalars: [Unicode.Scalar]) -> Bool {
         for s in scalars {
             if ccc(s.value) != 0 { return false }
-            if isNFCQCNo(s.value) { return false }
+            if isNFCQCNotYes(s.value) { return false }
         }
         return true
     }
 
     @inlinable
-    internal static func isNFCQCNo(_ cp: UInt32) -> Bool {
+    internal static func isNFCQCNotYes(_ cp: UInt32) -> Bool {
         var lo = 0
-        var hi = nfcQCNo.count - 1
+        var hi = nfcQCNotYes.count - 1
         while lo <= hi {
             let mid = (lo + hi) >> 1
-            if cp < nfcQCNo[mid] { hi = mid - 1 }
-            else if cp > nfcQCNo[mid] { lo = mid + 1 }
+            if cp < nfcQCNotYes[mid] { hi = mid - 1 }
+            else if cp > nfcQCNotYes[mid] { lo = mid + 1 }
             else { return true }
         }
         return false
@@ -116,45 +125,63 @@ internal enum NFC {
         }
     }
 
-    /// Unicode TR #15 R2 — combine adjacent (starter, mark) pairs using
-    /// the composition table, respecting blocking rules.
+    /// Unicode TR #15 R2 (canonical composition, UAX #15 § 3.12): each
+    /// character combines with the last starter unless something between
+    /// them blocks it (a starter, or a mark of the same or higher class).
+    /// Starter + starter pairs combine too, which covers Hangul L+V, LV+T and
+    /// table pairs whose second character has class 0.
     @inlinable
     internal static func canonicalCompose(_ cps: inout [UInt32]) {
         var write = 0
-        var lastStarter = -1
-        var lastStarterCCCBoundary: UInt8 = 0
-
+        var starter = -1
+        // Class of the last character kept after the starter; -1 when the
+        // starter is the last character kept.
+        var lastClass = -1
         for read in cps.indices {
             let cp = cps[read]
-            let curCCC = ccc(cp)
-
-            if write == 0 || lastStarter < 0 || curCCC == 0 {
-                cps[write] = cp
-                if curCCC == 0 {
-                    lastStarter = write
-                    lastStarterCCCBoundary = 0
-                }
-                write += 1
+            let cc = Int(ccc(cp))
+            if starter >= 0 && (lastClass == -1 || (lastClass != 0 && lastClass < cc)),
+               let composed = compose(cps[starter], cp) {
+                cps[starter] = composed
                 continue
             }
-
-            if lastStarterCCCBoundary >= curCCC && curCCC != 0 {
-                cps[write] = cp
-                lastStarterCCCBoundary = max(lastStarterCCCBoundary, curCCC)
-                write += 1
-                continue
-            }
-
-            if let composed = lookupComposition(first: cps[lastStarter], second: cp) {
-                cps[lastStarter] = composed
+            cps[write] = cp
+            if cc == 0 {
+                starter = write
+                lastClass = -1
             } else {
-                cps[write] = cp
-                lastStarterCCCBoundary = max(lastStarterCCCBoundary, curCCC)
-                write += 1
+                lastClass = cc
             }
+            write += 1
         }
-
         cps.removeLast(cps.count - write)
+    }
+
+    @usableFromInline static let hangulSBase: UInt32 = 0xAC00
+    @usableFromInline static let hangulLBase: UInt32 = 0x1100
+    @usableFromInline static let hangulVBase: UInt32 = 0x1161
+    @usableFromInline static let hangulTBase: UInt32 = 0x11A7
+    @usableFromInline static let hangulLCount: UInt32 = 19
+    @usableFromInline static let hangulVCount: UInt32 = 21
+    @usableFromInline static let hangulTCount: UInt32 = 28
+    @usableFromInline static let hangulNCount: UInt32 = 588
+    @usableFromInline static let hangulSCount: UInt32 = 11172
+
+    /// The primary composite of a pair, algorithmic for Hangul.
+    @inlinable
+    internal static func compose(_ first: UInt32, _ second: UInt32) -> UInt32? {
+        if first >= hangulLBase && first < hangulLBase + hangulLCount
+            && second >= hangulVBase && second < hangulVBase + hangulVCount {
+            let l = first - hangulLBase
+            let v = second - hangulVBase
+            return hangulSBase + (l * hangulVCount + v) * hangulTCount
+        }
+        if first >= hangulSBase && first < hangulSBase + hangulSCount
+            && (first - hangulSBase) % hangulTCount == 0
+            && second > hangulTBase && second < hangulTBase + hangulTCount {
+            return first + (second - hangulTBase)
+        }
+        return lookupComposition(first: first, second: second)
     }
 
     @inlinable

@@ -12,13 +12,15 @@ extension IDNA {
     ///   RFC 5891 § 4.2 validity checks that don't require Unicode tables.
     public enum Punycode: Sendable {
         /// Encode a Unicode label to Punycode (without the `xn--` prefix).
-        /// Pure ASCII input passes through unchanged.
-        public static func encode(_ unicode: String) -> String {
+        /// Pure ASCII input passes through unchanged. Throws
+        /// ``IDNAError/invalidPunycode(_:)`` when the input is so long that a
+        /// delta overflows 32 bits (RFC 3492 § 6.4).
+        public static func encode(_ unicode: String) throws(IDNAError) -> String {
             if unicode.allSatisfy({ $0.isASCII }) {
                 return unicode
             }
             let scalars = unicode.unicodeScalars.map { $0.value }
-            return PunycodeCodec.encode(scalars)
+            return try PunycodeCodec.encode(scalars)
         }
 
         /// Decode a Punycode label (without the `xn--` prefix) to Unicode.
@@ -29,12 +31,13 @@ extension IDNA {
 
         /// Encode a label to its IDN ACE form. If the input contains any
         /// non-ASCII scalar, the result is `xn--` + Punycode-encoded.
-        /// Pure ASCII input passes through unchanged.
-        public static func encodeLabel(_ unicode: String) -> String {
+        /// Pure ASCII input passes through unchanged. Throws as
+        /// ``encode(_:)`` does.
+        public static func encodeLabel(_ unicode: String) throws(IDNAError) -> String {
             if unicode.allSatisfy({ $0.isASCII }) {
                 return unicode
             }
-            return "xn--" + encode(unicode)
+            return try "xn--" + encode(unicode)
         }
 
         /// Decode an IDN ACE label (strips `xn--` prefix and Punycode-
