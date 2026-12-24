@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-24
 
 UTS #46 validity, ported from the `idna` 1.1.0 crate ([RFC-0057](https://github.com/bare-swift/bare-swift/blob/main/rfcs/0057-idna-validity.md)). All 6,389 lines of `IdnaTestV2.txt` (Unicode 16.0) now pass, up from 2,717.
 
